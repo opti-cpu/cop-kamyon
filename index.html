@@ -1,0 +1,891 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Çöp Rotası Laboratuvarı</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Çöp kamyonu rotalarını konteyner doluluğuna, trafik saatlerine ve mahalle nüfusuna göre karşılaştıran etkileşimli simülasyon. Kurgusal bir bölgede toplama noktalarına tıklayarak kendi rotanı çizersin, Claude kendi rotasını önerir; yakıt, ortalama hız, trafikte kaybedilen süre ve CO2 farkı yan yana görünür. Akıllı atık toplama, dinamik rota optimizasyonu, araç rotalama simülatörü gibi aramalarla bulunur.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Düzen: operasyon merkezi hissi. Üstte başlık, ortada harita + rota paneli, altında karşılaştırma ve model notları. */
+:root{
+  --bg:#EDF1F4; --panel:#FFFFFF; --panel2:#F4F7F9; --ink:#14212B; --muted:#58697A; --line:#D3DCE3;
+  --road:#B7C2CB; --amber:#E39B2D; --jam:#CC3B31; --pop:#3E6C99;
+  --user:#8A3FC7; --claude:#1B6EDB; --bin:#2E8B80; --good:#1B7F4B; --bad:#B8352B; --focus:#1B6EDB;
+  --head:'Barlow Semi Condensed','Arial Narrow',system-ui,sans-serif;
+  --body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E151B; --panel:#16212A; --panel2:#1B2832; --ink:#E7EEF3; --muted:#95A6B3; --line:#2A3A46;
+    --road:#3A4955; --amber:#F0B14D; --jam:#F2665D; --pop:#6FA3D6;
+    --user:#C18CF2; --claude:#5EA3FF; --bin:#4DC2B1; --good:#55C58A; --bad:#F27C72; --focus:#5EA3FF;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E151B; --panel:#16212A; --panel2:#1B2832; --ink:#E7EEF3; --muted:#95A6B3; --line:#2A3A46;
+  --road:#3A4955; --amber:#F0B14D; --jam:#F2665D; --pop:#6FA3D6;
+  --user:#C18CF2; --claude:#5EA3FF; --bin:#4DC2B1; --good:#55C58A; --bad:#F27C72; --focus:#5EA3FF;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--body);margin:0}
+.wrap{max-width:1200px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--head);font-weight:600;letter-spacing:.005em;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.1rem,5vw,3.2rem);line-height:1.02}
+h2{font-size:1.6rem;line-height:1.1}
+h3{font-size:1.05rem}
+p{margin:0}
+a{color:var(--claude)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* üst bölüm */
+.top{padding-block:36px 22px}
+.eyebrow{font:500 .78rem var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.lead{max-width:62ch;margin-top:12px;font-size:1.05rem;color:var(--ink)}
+.steps{list-style:none;padding:0;margin:20px 0 0;display:flex;flex-wrap:wrap;gap:10px 22px}
+.steps li{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:.9rem}
+.steps b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 .78rem var(--mono)}
+
+/* planlama */
+.plan{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:18px;align-items:start;margin-top:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.mapcard{overflow:hidden}
+.maptools{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:grid;gap:6px}
+.toolrow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.toolrow label{font-weight:600}
+.toolrow output{font:600 1.15rem var(--mono)}
+.toolrow small{color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--user);margin:2px 0}
+.strip{display:grid;grid-template-columns:repeat(48,1fr);height:8px;border-radius:4px;overflow:hidden}
+.strip-lab{display:flex;justify-content:space-between;font:500 .7rem var(--mono);color:var(--muted)}
+.mapbox{overflow-x:auto;background:var(--panel2)}
+.mapbox svg{display:block;width:100%;min-width:720px;height:auto}
+@media (min-width:941px){.sidemaps .mapbox svg{min-width:0}}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;padding:10px 16px;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.sw{display:inline-block;width:22px;height:5px;border-radius:3px}
+.dotl{display:inline-block;width:12px;height:12px;border-radius:50%;border:3px solid var(--bin)}
+.info{padding:9px 16px 12px;font-size:.88rem;min-height:2.6em;border-top:1px solid var(--line);color:var(--ink)}
+.road-svg text,.road-svg{font-family:var(--mono)}
+.zlabel{font:600 11px var(--head);letter-spacing:.08em;text-transform:uppercase;fill:var(--muted);text-anchor:middle;opacity:.9}
+.zsub{font:500 9.5px var(--mono);fill:var(--muted);text-anchor:middle;opacity:.85}
+.bt{font:600 10px var(--mono);fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.bt.over{fill:var(--jam)}
+.badge-t{font:600 10px var(--mono);fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.bin{cursor:pointer}
+.bin:focus-visible{outline:none}
+.bin:focus-visible .hit{stroke:var(--focus);stroke-width:2.5}
+.hit{fill:transparent;stroke:transparent}
+.bin:hover .face{stroke:var(--ink)}
+.face{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.ptext{font:600 10px var(--mono);fill:var(--muted)}
+
+.panel{padding:16px;display:grid;gap:12px}
+.panel h2{display:flex;align-items:center;gap:9px}
+.panel h2::before,.swatch-h::before{content:"";width:16px;height:5px;border-radius:3px;background:var(--user)}
+.hint{color:var(--muted);font-size:.88rem}
+ol.stops{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:244px;overflow:auto}
+ol.stops li{display:grid;grid-template-columns:24px minmax(0,1fr) auto 26px;gap:8px;align-items:center;padding:5px 8px;border-radius:6px;background:var(--panel2);font-size:.84rem}
+ol.stops .n{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--user);color:#fff;font:600 .72rem var(--mono)}
+ol.stops .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ol.stops .nm small{display:block;color:var(--muted);font:500 .7rem var(--mono)}
+.pct{font:600 .82rem var(--mono)}
+.pct.hi{color:var(--bad)} .pct.mid{color:var(--amber)} .pct.lo{color:var(--muted)}
+button{font:500 .88rem var(--body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 11px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.x{padding:2px 0;width:24px;height:24px;line-height:1;border:0;background:transparent;color:var(--muted);font-size:1.1rem}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;padding:11px 14px;font-size:.95rem}
+button.primary:hover:not(:disabled){background:var(--claude);border-color:var(--claude);color:#fff}
+.btnrow{display:flex;flex-wrap:wrap;gap:7px}
+.mini{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mini div{background:var(--panel2);border-radius:6px;padding:6px 8px}
+.mini b{display:block;font:600 1rem var(--mono)}
+.mini span{font-size:.7rem;color:var(--muted)}
+details.settings{border-top:1px solid var(--line);padding-top:10px}
+details.settings summary{cursor:pointer;font-weight:600;font-size:.9rem}
+.setgrid{display:grid;gap:10px;margin-top:10px}
+.setgrid label{display:grid;gap:3px;font-size:.82rem}
+.setgrid label span{display:flex;justify-content:space-between;gap:8px}
+.setgrid output{font:600 .82rem var(--mono)}
+.setgrid input[type=number]{font:500 .85rem var(--mono);width:90px;padding:4px 6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.chk{display:flex!important;grid-template-columns:none;align-items:center;gap:8px}
+
+/* sonuçlar */
+section.res{margin-top:34px}
+.headline{font:600 clamp(1.35rem,3vw,1.9rem)/1.2 var(--head);max-width:34em;margin-top:10px;text-wrap:balance}
+.headline em{font-style:normal;color:var(--claude)}
+.sub{color:var(--muted);margin-top:8px;max-width:62ch}
+.sidemaps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+.mcard{overflow:hidden}
+.mhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.swatch-h{display:flex;align-items:center;gap:9px}
+.swatch-h.c::before{background:var(--claude)}
+.mhead small{font:500 .78rem var(--mono);color:var(--muted)}
+.live{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.live div{background:var(--panel);padding:7px 10px;min-width:0}
+.live b{display:block;font:600 .95rem var(--mono);white-space:nowrap}
+.live span{font-size:.7rem;color:var(--muted)}
+.status{padding:7px 14px 10px;font-size:.82rem;color:var(--muted);border-top:1px solid var(--line);min-height:2.5em}
+.transport{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:10px 14px}
+.transport input[type=range]{flex:1 1 220px;min-width:140px;accent-color:var(--ink)}
+.transport output{font:600 1.1rem var(--mono);min-width:5.5ch}
+.transport select{font:500 .85rem var(--body);padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.cmp{margin-top:18px;padding:6px 0}
+.crow{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:12px;padding:9px 16px;border-top:1px solid var(--line);align-items:center}
+.crow:first-child{border-top:0}
+.crow.h{font:600 .78rem var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.crow .lab{font-size:.88rem}
+.crow .lab small{display:block;color:var(--muted);font-size:.72rem}
+.val{font:600 1rem var(--mono)}
+.val small{font-weight:500;font-size:.72rem;margin-left:6px}
+.val .good{color:var(--good)} .val .bad{color:var(--bad)} .val .neu{color:var(--muted)}
+.bar{height:5px;border-radius:3px;margin-top:5px;background:var(--panel2);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px}
+.bar.u i{background:var(--user)} .bar.c i{background:var(--claude)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:14px;margin-top:18px}
+.chartcard{padding:12px 14px 10px}
+.chartcard h3{margin-bottom:2px}
+.chartcard p{font-size:.8rem;color:var(--muted);margin-bottom:6px}
+svg.chart{width:100%;height:auto;display:block}
+.gl{stroke:var(--line);stroke-width:1}
+.gt{font:500 12.5px var(--mono);fill:var(--muted)}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.76rem;color:var(--muted);margin-top:4px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{display:inline-block;width:16px;height:3px;border-radius:2px}
+.why{margin-top:18px;padding:16px 18px}
+.why ul{margin:10px 0 0;padding-left:1.1em;display:grid;gap:8px;max-width:76ch}
+.annual{margin-top:12px;padding:14px 18px;font-size:.92rem;border-left:4px solid var(--claude);border-radius:4px 10px 10px 4px;background:var(--panel)}
+.annual small{display:block;color:var(--muted);margin-top:4px}
+
+/* model notları */
+section.method{margin:40px 0 56px}
+.method h3{margin:22px 0 8px}
+.ptable{overflow-x:auto}
+.prow{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(0,1.6fr) 98px;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:.86rem;min-width:520px}
+.prow:first-child{border-top:0}
+.tag{display:inline-block;font:600 .68rem var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:4px;text-align:center;height:fit-content}
+.tag.src{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
+.tag.asm{background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--ink)}
+.tag.des{background:color-mix(in srgb,var(--claude) 16%,transparent);color:var(--claude)}
+.note{padding:14px 18px;border-radius:10px;background:var(--panel);border:1px solid var(--line);max-width:80ch}
+.note + .note{margin-top:10px}
+ul.src{padding-left:1.1em;display:grid;gap:5px;font-size:.88rem;max-width:84ch}
+.method p{max-width:76ch}
+
+@media (max-width:940px){
+  .plan{grid-template-columns:minmax(0,1fr)}
+  .sidemaps{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:520px){
+  .live{grid-template-columns:repeat(2,1fr)}
+  .mini{grid-template-columns:repeat(2,1fr)}
+  .crow{gap:8px;padding:9px 12px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+
+<header class="top"><div class="wrap">
+  <p class="eyebrow">Kurgusal bölge · <span id="hdrStats"></span></p>
+  <h1>Çöp Rotası Laboratuvarı</h1>
+  <p class="lead">Aynı kamyon, aynı çöp, aynı bölge. Rotayı sen çiz; Claude konteyner doluluğuna, mahalle nüfusuna ve trafik saatlerine bakarak kendi rotasını önersin. Hız, trafikte kaybedilen süre, yakıt ve CO₂ farkını yan yana gör.</p>
+  <ol class="steps">
+    <li><b>1</b>Çıkış saatini seç</li>
+    <li><b>2</b>Haritada noktalara sırayla tıkla</li>
+    <li><b>3</b>Claude'un rotasıyla karşılaştır</li>
+  </ol>
+</div></header>
+
+<main class="wrap">
+<section class="plan" aria-label="Rota planlama">
+  <div class="card mapcard">
+    <div class="maptools">
+      <div class="toolrow"><label for="startHour">Çıkış saati</label><output id="startOut" for="startHour">08:00</output><small>Harita bu saatteki doluluğu ve trafiği gösterir.</small></div>
+      <input type="range" id="startHour" min="0" max="23.5" step="0.5" value="8">
+      <div class="strip" id="strip" aria-hidden="true"></div>
+      <div class="strip-lab" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    </div>
+    <div class="mapbox"><svg id="planMap" class="road-svg" aria-label="Toplama noktalarının haritası"></svg></div>
+    <div class="legend">
+      <span><i class="dotl"></i>Halka = konteyner doluluğu, boyut = nüfus</span>
+      <span><i class="sw" style="background:var(--road)"></i><i class="sw" style="background:var(--amber)"></i><i class="sw" style="background:var(--jam)"></i>Yol rengi = trafik</span>
+      <span><i class="sw" style="background:var(--user)"></i>Senin rotan</span>
+      <span><i class="sw" style="background:var(--claude)"></i>Claude'un rotası</span>
+    </div>
+    <p class="info" id="info" aria-live="polite">Bir noktanın üzerine gel: doluluk, nüfus ve ne zaman taşacağı burada görünür.</p>
+  </div>
+
+  <aside class="card panel" aria-label="Senin rotan">
+    <h2>Senin rotan</h2>
+    <p class="hint" id="emptyHint">Haritada toplama noktalarına tıkla; her tıklama rotaya bir durak ekler. Duraklar arası yol, o saatteki en hızlı güzergâha göre otomatik çizilir. Eklenmiş bir noktaya tekrar tıklarsan rotadan çıkar.</p>
+    <ol class="stops" id="stopList"></ol>
+    <div class="mini" id="miniStats"></div>
+    <div class="btnrow">
+      <button id="undo" type="button">Son durağı sil</button>
+      <button id="clear" type="button">Temizle</button>
+      <button id="sample" type="button">Örnek: sabit güzergâh</button>
+    </div>
+    <button id="cta" class="primary" type="button" disabled>Claude'un rotasıyla karşılaştır</button>
+    <details class="settings">
+      <summary>Senaryo ayarları</summary>
+      <div class="setgrid">
+        <label for="pCap"><span>Kamyon kapasitesi <output id="oCap"></output></span><input type="range" id="pCap" min="4" max="14" step="1" value="8"></label>
+        <label for="pExt"><span>Aktarma istasyonu mesafesi <output id="oExt"></output></span><input type="range" id="pExt" min="4" max="30" step="1" value="14"></label>
+        <label for="pKg"><span>Kişi başı günlük atık <output id="oKg"></output></span><input type="range" id="pKg" min="0.8" max="1.5" step="0.01" value="1.09"></label>
+        <label for="pTheta"><span>Claude'un toplama eşiği <output id="oTheta"></output></span><input type="range" id="pTheta" min="30" max="90" step="5" value="60"></label>
+        <label class="chk" for="pNight"><input type="checkbox" id="pNight"> Claude gece toplamaya (20:00 sonrası) başlayabilsin</label>
+        <label for="pSeed"><span>Doluluk senaryosu no</span><span><input type="number" id="pSeed" min="1" max="999" value="3"> <button id="newSeed" type="button">Yeni senaryo</button></span></label>
+      </div>
+    </details>
+  </aside>
+</section>
+
+<section class="res" id="results" hidden aria-label="Karşılaştırma">
+  <p class="eyebrow">Karşılaştırma</p>
+  <h2 class="headline" id="headline"></h2>
+  <p class="sub" id="subline"></p>
+
+  <div class="sidemaps">
+    <div class="card mcard">
+      <div class="mhead"><h3 class="swatch-h">Senin rotan</h3><small id="uWin"></small></div>
+      <div class="mapbox"><svg id="userMap" class="road-svg" aria-label="Senin rotanın animasyonu"></svg></div>
+      <div class="live" id="uLive"></div>
+      <p class="status" id="uStatus"></p>
+    </div>
+    <div class="card mcard">
+      <div class="mhead"><h3 class="swatch-h c">Claude'un önerisi</h3><small id="cWin"></small></div>
+      <div class="mapbox"><svg id="claudeMap" class="road-svg" aria-label="Claude'un önerdiği rotanın animasyonu"></svg></div>
+      <div class="live" id="cLive"></div>
+      <p class="status" id="cStatus"></p>
+    </div>
+  </div>
+
+  <div class="card transport">
+    <button id="play" type="button" aria-label="Oynat veya duraklat">▶ Oynat</button>
+    <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" aria-label="Gün saati">
+    <output id="clock" class="mono">00:00</output>
+    <label for="speed" class="hint">Hız</label>
+    <select id="speed"><option value="15">1×</option><option value="30" selected>2×</option><option value="60">4×</option><option value="120">8×</option></select>
+  </div>
+
+  <div class="card cmp" id="cmp"></div>
+  <div class="charts" id="charts"></div>
+  <div class="card why" id="why"></div>
+  <p class="annual" id="annual" hidden></p>
+</section>
+
+<section class="method" aria-label="Model ve kaynaklar">
+  <h2>Model nasıl çalışıyor?</h2>
+  <p style="margin-top:10px">Bölge 14×9 kavşaklı kurgusal bir sokak ağıdır (arter, toplayıcı ve mahalle yolları). 26 toplama noktası var; her biri altı mahalleden birinde ve nüfusuna göre atık üretiyor. Her saatin kendi trafik katsayısı vardır; kamyon iki nokta arasında o saatte en hızlı yolu izler. Kamyon dolunca şehir dışındaki aktarma istasyonuna gider. Yakıt; hıza, yüke, rölantiye ve durak sürelerine bağlı hesaplanır, CO₂ yakıttan türetilir. Taşma maruziyeti, bir konteynerin taştığı saat sayısı ile o noktada yaşayan kişi sayısının çarpımıdır (kişi-saat), ertesi sabah 06:00'ya kadar.</p>
+  <p style="margin-top:10px">Claude'un önerisi şu adımlarla üretilir: (1) ertesi sabaha kadar taşma riski olan ya da eşiğin üstünde dolu noktaları seçer, (2) olası çıkış saatlerini dener, (3) her biri için en yakın komşu rotasını kurup yer değiştirme ve ters çevirme ile iyileştirir, (4) yakıt + taşma maruziyeti + vardiya süresinden oluşan maliyeti en düşük olanı gösterir. Bu bir sezgisel yöntemdir; matematiksel olarak en iyi çözümü garanti etmez.</p>
+
+  <h3>Parametreler ve dayanakları</h3>
+  <div class="card" style="padding:6px 16px"><div class="ptable">
+    <div class="prow"><div>Kişi başı günlük atık</div><div>1,09 kg (Türkiye, 2024 belediye ortalaması). İstanbul için 2018'de 1,28 kg bildirilmişti. [1][2]</div><span class="tag src">Kaynaklı</span></div>
+    <div class="prow"><div>Trafik zirveleri</div><div>İstanbul'da sabah zirvesinde yaklaşık %81, akşam zirvesinde yaklaşık %112 gecikme (TomTom, 2018 verisi). Saatler arasındaki eğrinin biçimi varsayımdır. [3]</div><span class="tag src">Kısmen kaynaklı</span></div>
+    <div class="prow"><div>Yol hızları (serbest akış)</div><div>Arter 45, toplayıcı 30, mahalle yolu 20 km/sa; trafik duyarlılığı yol sınıfına ve merkeze uzaklığa göre değişir.</div><span class="tag asm">Varsayım</span></div>
+    <div class="prow"><div>Kamyon ve konteyner</div><div>Kamyon 8 t (ayarlanabilir). Konteyner 1,1 m³, atık yoğunluğu 180 kg/m³; nokta başına 3 ile 8 konteyner.</div><span class="tag asm">Varsayım</span></div>
+    <div class="prow"><div>Yakıt modeli</div><div>L/km = 0,22 + 9/v + 0,00003·v²; yük dolulukla +%22'ye kadar artar; rölanti ve sıkıştırma 3,5 L/sa. Düşük hızda tüketimin artması tipik bir davranıştır, katsayılar tahmindir.</div><span class="tag asm">Varsayım</span></div>
+    <div class="prow"><div>Emisyon faktörü</div><div>1 L dizel ≈ 2,68 kg CO₂ (yaygın kullanılan değer; yakıt bileşimine göre değişir).</div><span class="tag asm">Yaygın değer</span></div>
+    <div class="prow"><div>Ağaç eşdeğeri</div><div>Bir ağaç yılda yaklaşık 22 kg CO₂ tutar kabul edildi. Tür, yaş ve iklime göre çok değişir, kaba bir karşılaştırmadır.</div><span class="tag asm">Kaba tahmin</span></div>
+    <div class="prow"><div>Durak ve boşaltma süresi</div><div>Durak başına 2 dk + konteyner başına 1,4 dk × doluluk; boşaltma 15 dk; aktarma yolu 65 km/sa.</div><span class="tag asm">Varsayım</span></div>
+    <div class="prow"><div>Claude'un hedef fonksiyonu</div><div>Yakıt (L) + 0,006 × taşma kişi-saati + 1,5 × vardiya saati. Ağırlıklar tasarım tercihidir.</div><span class="tag des">Tasarım</span></div>
+  </div></div>
+
+  <h3>Literatürle karşılaştırma</h3>
+  <p>Benzer çalışmalar da doluluk verisiyle dinamik rotalamanın sabit rotaya göre kazanç sağladığını bildiriyor: Lahore pilotunda rota verimliliğinde %32 artış, yakıt tüketiminde ve emisyonda %29 azalma [4]; Groningen vaka çalışmasında rota maliyetinde %40'tan fazla, filo büyüklüğünde %25 azalma [5]. Bu sayfadaki sistem onlarla aynı değildir; büyüklük mertebesini karşılaştırmak için verilmiştir.</p>
+
+  <h3>Kaynaklar</h3>
+  <ul class="src">
+    <li>[1] TÜİK 2024 atık istatistikleri (haber): <a href="https://www.dha.com.tr/gundem/tuik-120-milyon-ton-atik-olustu-2755640" target="_blank" rel="noopener">dha.com.tr</a></li>
+    <li>[2] 2018 Belediye Atık İstatistikleri (TÜİK verisinin özeti): <a href="https://www.alomaliye.com/2019/10/01/2018-belediye-atik-istatistikleri/" target="_blank" rel="noopener">alomaliye.com</a></li>
+    <li>[3] TomTom Trafik Endeksi, İstanbul 2018 (haber): <a href="https://www.ntv.com.tr/dunya/istanbul-trafik-endeksinde-altinci,3KdoIS-ONEWy5dvHPXbSGA" target="_blank" rel="noopener">ntv.com.tr</a></li>
+    <li>[4] Addas, Khan, Naseer (2024). Waste management 2.0 leveraging internet of things. PLoS ONE: <a href="https://doi.org/10.1371/journal.pone.0307608" target="_blank" rel="noopener">doi.org/10.1371/journal.pone.0307608</a></li>
+    <li>[5] Urban waste collection with sensor-based dynamic servicing, Groningen (arXiv:2409.13386): <a href="https://arxiv.org/abs/2409.13386" target="_blank" rel="noopener">arxiv.org/abs/2409.13386</a></li>
+    <li>[6] Póvoa (2018). The smart waste collection routing problem. Expert Systems with Applications 103: <a href="https://repositorio.iscte-iul.pt/bitstream/10071/15661/1/Manuscript_review_FINAL.pdf" target="_blank" rel="noopener">repositorio.iscte-iul.pt</a></li>
+  </ul>
+
+  <h3>Bu sayfayı kaynak olarak kullanırken</h3>
+  <div class="note"><b>Bu bir ölçüm değil, bir modeldir.</b> Sayfa gerçek bir ilçenin verisini değil, yukarıdaki parametrelerle kurulmuş kurgusal bir bölgeyi çalıştırır. Raporunda "gerçek hayatın simülasyonu" yerine "literatürdeki parametrelerle kurulmuş bir simülasyon modeli" demek ve çıkan sayıları "modelin ürettiği değerler" olarak vermek daha doğru olur. Yüzde farkları senaryo ayarlarına ve varsayımlara bağlıdır.</div>
+  <div class="note">Sistem, yolların tek yönlü olmasını, park etmiş araçları, hava durumunu, birden fazla kamyonu ve konteyner arızalarını içermez. Doluluk ölçümünü kusursuz kabul eder.</div>
+</section>
+</main>
+
+<script id="model">
+/* ===== MODEL (arayüzden bağımsız) ===== */
+const COLS=14,ROWS=9,CELL=72,MX=44,MY=44,MXR=84,SPACING_M=250;
+const MAPW=MX+(COLS-1)*CELL+MXR, MAPH=MY*2+(ROWS-1)*CELL;
+const NN=ROWS*COLS, H_END=30;
+const CONG=[0.03,0.02,0.02,0.02,0.05,0.12,0.30,0.62,0.81,0.70,0.45,0.40,0.42,0.45,0.48,0.55,0.75,1.05,1.12,0.90,0.55,0.30,0.15,0.07];
+const VFREE={arterial:45,collector:30,local:20};
+const SENS={arterial:1,collector:0.75,local:0.45};
+const TYPES={dense:{pop:1000,cont:8,label:'Yoğun konut'},mid:{pop:550,cont:5,label:'Orta yoğunluk'},sparse:{pop:160,cont:3,label:'Seyrek yerleşim'}};
+const ZONES=[
+  {name:'Merkez',type:'dense',cx:6.5,cy:4,n:6},
+  {name:'Kuzey Konutları',type:'dense',cx:2.2,cy:1.6,n:5},
+  {name:'Doğu Mahallesi',type:'mid',cx:11.5,cy:3.2,n:5},
+  {name:'Güney Sitesi',type:'mid',cx:8.2,cy:7,n:4},
+  {name:'Batı Yamaç',type:'sparse',cx:1.6,cy:6.4,n:3},
+  {name:'Tepe Köyü',type:'sparse',cx:12.6,cy:0.8,n:3}
+];
+const P={CAP_T:8,EXT_KM:14,KG_PC:1.09,THETA:0.6,NIGHT:false,SEED:3};
+const K={DENS:180,CONT_M3:1.1,EXT_V:65,DUMP_MIN:15,IDLE_LH:3.5,LOADK:0.22,CO2:2.68,TREE:22};
+
+function mulberry32(seed){let a=seed>>>0;return function(){a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+const nodeX=id=>MX+(id%COLS)*CELL, nodeY=id=>MY+Math.floor(id/COLS)*CELL;
+const hb=t=>Math.floor((((t%24)+24)%24));
+
+const ARTR=[2,6],ARTC=[3,10],COLR=[0,4,8],COLC=[0,6,13];
+function classOf(a,b){
+  const ra=(a/COLS)|0,ca=a%COLS,rb=(b/COLS)|0;
+  if(ra===rb){if(ARTR.includes(ra))return 'arterial';if(COLR.includes(ra))return 'collector';return 'local';}
+  if(ARTC.includes(ca))return 'arterial';if(COLC.includes(ca))return 'collector';return 'local';
+}
+const edges=[];
+(function(){
+  const all=[];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const id=r*COLS+c;if(c<COLS-1)all.push([id,id+1]);if(r<ROWS-1)all.push([id,id+COLS]);}
+  const rg=mulberry32(11);
+  const keep=all.map(([a,b])=>!(classOf(a,b)==='local'&&rg()<0.13));
+  const connected=()=>{const adj=Array.from({length:NN},()=>[]);all.forEach(([a,b],i)=>{if(keep[i]){adj[a].push(b);adj[b].push(a);}});const seen=new Uint8Array(NN);const st=[0];seen[0]=1;let n=1;while(st.length){const u=st.pop();for(const v of adj[u])if(!seen[v]){seen[v]=1;n++;st.push(v);}}return n===NN;};
+  for(let i=0;i<all.length&&!connected();i++){keep[i]=true;}
+  all.forEach(([a,b],i)=>{
+    if(!keep[i])return;
+    const cls=classOf(a,b);
+    const mxn=((a%COLS)+(b%COLS))/2,myn=(((a/COLS)|0)+((b/COLS)|0))/2;
+    const d=Math.hypot(mxn-6.5,myn-4);
+    const cf=Math.min(1,Math.max(0.5,1.05-d*0.08));
+    edges.push({id:edges.length,a,b,cls,len:SPACING_M,vf:VFREE[cls],sens:SENS[cls],cf});
+  });
+})();
+const adjL=Array.from({length:NN},()=>[]);
+edges.forEach(e=>{adjL[e.a].push({to:e.b,e});adjL[e.b].push({to:e.a,e});});
+const edgeBy=new Map();edges.forEach(e=>{edgeBy.set(e.a*NN+e.b,e);edgeBy.set(e.b*NN+e.a,e);});
+const GARAGE=(ROWS-1)*COLS+1, EXIT=6*COLS+13;
+
+const bins=[];
+(function(){
+  const rg=mulberry32(5);const used=new Set([GARAGE,EXIT]);const placed=[];
+  ZONES.forEach((z,zi)=>{
+    const cand=[];
+    for(let id=0;id<NN;id++){if(used.has(id))continue;const c=id%COLS,r=(id/COLS)|0;cand.push({id,d:Math.hypot(c-z.cx,r-z.cy)+rg()*0.8});}
+    cand.sort((a,b)=>a.d-b.d);
+    let n=0,k=0;
+    for(const sep of [1.9,1.45,1.0]){
+      for(const cd of cand){
+        if(n>=z.n)break;if(used.has(cd.id))continue;
+        const c=cd.id%COLS,r=(cd.id/COLS)|0;
+        if(placed.every(p=>Math.hypot(p.c-c,p.r-r)>=sep)){
+          used.add(cd.id);placed.push({c,r});k++;
+          const T=TYPES[z.type];
+          bins.push({i:bins.length,node:cd.id,zone:zi,type:z.type,name:z.name+' '+k,pop:Math.round(T.pop*(0.88+rg()*0.24)/10)*10,cont:T.cont,mult:0.9+rg()*0.2});
+          n++;
+        }
+      }
+      if(n>=z.n)break;
+    }
+  });
+})();
+const NB=bins.length;
+const TOTAL_POP=bins.reduce((s,b)=>s+b.pop,0);
+const AREA_KM2=((COLS-1)*SPACING_M/1000)*((ROWS-1)*SPACING_M/1000);
+
+let capKg=[],rateF=[],fill0=[];
+function recalc(){
+  capKg=bins.map(b=>b.cont*K.CONT_M3*K.DENS);
+  rateF=bins.map((b,i)=>b.pop*P.KG_PC*b.mult/capKg[i]/24);
+  const rg=mulberry32(P.SEED*7919+13);
+  fill0=bins.map((b,i)=>rateF[i]*(4+rg()*26));
+}
+const fillAt=(b,t)=>fill0[b]+rateF[b]*t;
+
+const SPECIAL=[GARAGE,EXIT,...bins.map(b=>b.node)];
+const NS=SPECIAL.length;
+let TM=[],KM=[],FF=[],PRED=[];
+function buildTables(){
+  for(let h=0;h<24;h++){
+    const w=edges.map(e=>e.len/1000/e.vf*60*(1+CONG[h]*e.sens*e.cf));
+    const fw=edges.map(e=>e.len/1000/e.vf*60);
+    const tm=new Float32Array(NS*NS),km=new Float32Array(NS*NS),ff=new Float32Array(NS*NS),pr=[];
+    for(let s=0;s<NS;s++){
+      const src=SPECIAL[s];
+      const dist=new Float64Array(NN).fill(Infinity),dk=new Float64Array(NN),df=new Float64Array(NN),prev=new Int16Array(NN).fill(-1),done=new Uint8Array(NN);
+      dist[src]=0;
+      for(let it=0;it<NN;it++){
+        let u=-1,best=Infinity;
+        for(let v=0;v<NN;v++)if(!done[v]&&dist[v]<best){best=dist[v];u=v;}
+        if(u<0)break;done[u]=1;
+        for(const {to,e} of adjL[u]){const nd=dist[u]+w[e.id];if(nd<dist[to]-1e-9){dist[to]=nd;dk[to]=dk[u]+e.len/1000;df[to]=df[u]+fw[e.id];prev[to]=u;}}
+      }
+      for(let d=0;d<NS;d++){const dn=SPECIAL[d];tm[s*NS+d]=dist[dn];km[s*NS+d]=dk[dn];ff[s*NS+d]=df[dn];}
+      pr.push(prev);
+    }
+    TM.push(tm);KM.push(km);FF.push(ff);PRED.push(pr);
+  }
+}
+const fuelPerKm=v=>{v=Math.max(v,6);return 0.22+9/v+0.00003*v*v;};
+
+function evaluate(seq,startT,detail){
+  const CAP=P.CAP_T*1000,ext=P.EXT_KM;
+  let t=startT,pos=0,load=0,dist=0,drive=0,ff=0,fuel=0,svc=0,dumpT=0,kg=0,dumps=0,wasted=0,wastedMin=0,stops=0;
+  const coll=new Float64Array(NB).fill(-1);
+  const ev=detail?[]:null;
+  const push=(type,t0,t1,fl,l0,l1,x)=>{ev.push(Object.assign({type,t0,t1,fuel:fl,l0,l1},x||{}));};
+  const driveTo=to=>{
+    if(pos===to)return;
+    const h=hb(t),k=pos*NS+to,m=TM[h][k],km=KM[h][k],v=km/(m/60);
+    const fl=km*fuelPerKm(v)*(1+K.LOADK*load/CAP);
+    if(ev)push('drive',t,t+m/60,fl,load,load,{from:pos,to,h,km});
+    t+=m/60;dist+=km;drive+=m;ff+=FF[h][k];fuel+=fl;pos=to;
+  };
+  const extLeg=type=>{
+    const h=hb(t),m=ext/K.EXT_V*60*(1+0.85*CONG[h]),v=ext/(m/60);
+    const fl=ext*fuelPerKm(v)*(1+K.LOADK*load/CAP);
+    if(ev)push(type,t,t+m/60,fl,load,load,{h,km:ext});
+    t+=m/60;dist+=ext;drive+=m;ff+=ext/K.EXT_V*60;fuel+=fl;
+  };
+  const dump=()=>{
+    driveTo(1);extLeg('ext-out');
+    const fl=K.IDLE_LH*K.DUMP_MIN/60;
+    if(ev)push('dump',t,t+K.DUMP_MIN/60,fl,load,0);
+    t+=K.DUMP_MIN/60;dumpT+=K.DUMP_MIN;fuel+=fl;load=0;dumps++;
+    extLeg('ext-back');
+  };
+  for(let n=0;n<seq.length;n++){
+    const b=seq[n],si=2+b;
+    if(load>0){const h=hb(t),tArr=t+TM[h][pos*NS+si]/60;if(load+fillAt(b,tArr)*capKg[b]>CAP)dump();}
+    driveTo(si);
+    const f=fillAt(b,t),k=Math.min(f,1.3)*capKg[b],sm=2+bins[b].cont*1.4*Math.min(f,1.2),fl=K.IDLE_LH*sm/60;
+    if(ev)push('service',t,t+sm/60,fl,load,load+k,{bin:b,fill:f});
+    coll[b]=t;t+=sm/60;svc+=sm;fuel+=fl;load+=k;kg+=k;stops++;
+    if(f<0.35){wasted++;wastedMin+=sm;}
+  }
+  if(load>0)dump();
+  driveTo(0);
+  let ph=0,endOver=0;
+  for(let b=0;b<NB;b++){
+    const rf=rateF[b],f0=fill0[b],tf=f0>=1?0:(1-f0)/rf,tc=coll[b];
+    if(tc>=0){
+      const stop=Math.min(tc,H_END);if(stop>tf)ph+=bins[b].pop*(stop-tf);
+      const tf2=tc+1/rf;if(tf2<H_END){ph+=bins[b].pop*(H_END-tf2);endOver++;}
+    }else if(tf<H_END){ph+=bins[b].pop*(H_END-tf);endOver++;}
+  }
+  const dur=t-startT;
+  return {seq:seq.slice(),t0:startT,t1:t,dur,dist,drive,ff,delay:drive-ff,delayPct:ff>0?(drive/ff-1)*100:0,avgSpeed:drive>0?dist/(drive/60):0,fuel,co2:fuel*K.CO2,svc,dumpT,kg,dumps,stops,wasted,wastedMin,ph,endOver,coll,ev};
+}
+
+function claudeSelect(s){
+  const tm=s+2.5,out=[];
+  for(let b=0;b<NB;b++){const f=fillAt(b,tm);if(f>=P.THETA||f+rateF[b]*(H_END-tm)>=1)out.push(b);}
+  return out;
+}
+function nnSeq(set,s){
+  let t=s,pos=0;const rem=set.slice(),seq=[];
+  while(rem.length){
+    let bi=-1,bm=Infinity;const h=hb(t);
+    for(let j=0;j<rem.length;j++){const m=TM[h][pos*NS+2+rem[j]];if(m<bm){bm=m;bi=j;}}
+    const b=rem.splice(bi,1)[0];seq.push(b);t+=bm/60+0.12;pos=2+b;
+  }
+  return seq;
+}
+const cost=r=>r.fuel+0.006*r.ph+1.5*r.dur;
+function improve(seq,s){
+  let best=seq.slice(),bj=cost(evaluate(best,s));
+  for(let pass=0;pass<8;pass++){
+    let imp=false;
+    for(let i=0;i<best.length;i++)for(let j=0;j<best.length;j++){
+      if(i===j)continue;
+      const c=best.slice();const x=c.splice(i,1)[0];c.splice(j,0,x);
+      const jj=cost(evaluate(c,s));if(jj<bj-1e-6){bj=jj;best=c;imp=true;}
+    }
+    for(let i=0;i<best.length-1;i++)for(let j=i+1;j<best.length;j++){
+      const c=best.slice(0,i).concat(best.slice(i,j+1).reverse(),best.slice(j+1));
+      const jj=cost(evaluate(c,s));if(jj<bj-1e-6){bj=jj;best=c;imp=true;}
+    }
+    if(!imp)break;
+  }
+  return best;
+}
+function claudeRoute(){
+  const starts=[];for(let s=5;s<=15;s+=0.5)starts.push(s);
+  if(P.NIGHT)for(let s=20;s<=23.5;s+=0.5)starts.push(s);
+  const cands=[];
+  for(const s of starts){const set=claudeSelect(s);if(!set.length)continue;const seq=nnSeq(set,s);cands.push({s,seq,j:cost(evaluate(seq,s))});}
+  cands.sort((a,b)=>a.j-b.j);
+  let best=null;
+  for(const c of cands.slice(0,4)){const seq=improve(c.seq,c.s);const r=evaluate(seq,c.s,true);const j=cost(r);if(!best||j<best.j)best={r,j};}
+  return best?best.r:null;
+}
+function fillAtRoute(r,b,t){const c=r?r.coll[b]:-1;if(c>=0&&t>=c)return (t-c)*rateF[b];return fillAt(b,t);}
+function overflowCount(r,t){let n=0;for(let b=0;b<NB;b++)if(fillAtRoute(r,b,t)>=1)n++;return n;}
+const NO_ROUTE={coll:new Float64Array(NB).fill(-1)};
+function legNodes(h,from,to){
+  const prev=PRED[h][from],src=SPECIAL[from];let cur=SPECIAL[to];const out=[cur];
+  while(cur!==src){cur=prev[cur];if(cur<0)break;out.push(cur);}
+  return out.reverse();
+}
+recalc();buildTables();
+</script>
+
+<script id="ui">
+/* ===== ARAYÜZ ===== */
+const SVGNS='http://www.w3.org/2000/svg';
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const nf=(v,d=0)=>v.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+function fmtT(t){const m=Math.round(t*60),day=Math.floor(m/1440),mm=((m%1440)+1440)%1440;return pad(Math.floor(mm/60))+':'+pad(mm%60)+(day>0?' (+1)':'');}
+const trafficCol=x=>x<0.45?`color-mix(in srgb, var(--amber) ${Math.round(x/0.45*100)}%, var(--road))`:`color-mix(in srgb, var(--jam) ${Math.round(Math.min(1,(x-0.45)/0.55)*100)}%, var(--amber))`;
+const GAUGE_R=r=>r-3;
+
+function createMap(svg,opt){
+  opt=opt||{};
+  const uid='m'+Math.random().toString(36).slice(2,7);
+  svg.setAttribute('viewBox',`0 0 ${MAPW} ${MAPH}`);
+  const mk=(tag,attrs,parent)=>{const n=document.createElementNS(SVGNS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(parent)parent.appendChild(n);return n;};
+  const defs=mk('defs',{},svg);
+  const op={dense:.42,mid:.28,sparse:.14};
+  ['dense','mid','sparse'].forEach(t=>{const g=mk('radialGradient',{id:`${uid}-${t}`},defs);mk('stop',{offset:'0%',style:`stop-color:var(--pop);stop-opacity:${op[t]}`},g);mk('stop',{offset:'100%',style:'stop-color:var(--pop);stop-opacity:0'},g);});
+  const gZone=mk('g',{},svg),gRoad=mk('g',{},svg),gRoute=mk('g',{},svg),gBin=mk('g',{},svg),gTop=mk('g',{},svg);
+  ZONES.forEach(z=>{
+    const cx=MX+z.cx*CELL,cy=MY+z.cy*CELL;
+    mk('circle',{cx,cy,r:CELL*3.3,fill:`url(#${uid}-${z.type})`},gZone);
+    const ly=Math.max(22,cy-CELL*2.35);
+    const t=mk('text',{x:cx,y:ly,class:'zlabel'},gZone);t.textContent=z.name;
+    const s=mk('text',{x:cx,y:ly+12,class:'zsub'},gZone);s.textContent=TYPES[z.type].label;
+  });
+  const roadEls=edges.map(e=>mk('line',{x1:nodeX(e.a),y1:nodeY(e.a),x2:nodeX(e.b),y2:nodeY(e.b),'stroke-linecap':'round','stroke-width':{arterial:7,collector:4.5,local:2.4}[e.cls]},gRoad));
+  const ex=nodeX(EXIT),ey=nodeY(EXIT);
+  mk('line',{x1:ex,y1:ey,x2:ex+38,y2:ey,'stroke-width':4,'stroke-dasharray':'2 6','stroke-linecap':'round',style:'stroke:var(--muted)'},gRoad);
+  mk('circle',{cx:ex+52,cy:ey,r:11,style:'fill:var(--ink)'},gRoad);
+  const at=mk('text',{x:ex+52,y:ey,class:'badge-t',style:'fill:var(--panel)'},gRoad);at.textContent='A';
+  const l1=mk('text',{x:MAPW-6,y:ey-18,class:'ptext','text-anchor':'end'},gRoad);l1.textContent='Aktarma';
+  const l2=mk('text',{x:MAPW-6,y:ey+28,class:'ptext','text-anchor':'end'},gRoad);
+  const gx=nodeX(GARAGE),gy=nodeY(GARAGE);
+  mk('rect',{x:gx-12,y:gy-12,width:24,height:24,rx:5,style:'fill:var(--ink)'},gRoad);
+  const gt=mk('text',{x:gx,y:gy,class:'badge-t',style:'fill:var(--panel)'},gRoad);gt.textContent='G';
+  const routeCase=mk('path',{fill:'none','stroke-width':10,'stroke-linejoin':'round','stroke-linecap':'round',style:'stroke:var(--panel);opacity:.85'},gRoute);
+  const routeLine=mk('path',{fill:'none','stroke-width':5,'stroke-linejoin':'round','stroke-linecap':'round',style:'stroke:var(--user);opacity:.92'},gRoute);
+  const binEls=bins.map(b=>{
+    const x=nodeX(b.node),y=nodeY(b.node),R=10+8*Math.sqrt(b.pop/1000),gr=GAUGE_R(R),C=2*Math.PI*gr;
+    const g=mk('g',{class:'bin',transform:`translate(${x} ${y})`},gBin);
+    if(opt.interactive){g.setAttribute('tabindex','0');g.setAttribute('role','button');}
+    mk('circle',{class:'hit',r:R+8},g);
+    mk('circle',{class:'face',r:R},g);
+    mk('circle',{r:gr,fill:'none','stroke-width':4.5,style:'stroke:var(--line)'},g);
+    const arc=mk('circle',{r:gr,fill:'none','stroke-width':4.5,'stroke-linecap':'butt',transform:'rotate(-90)'},g);
+    const over=mk('circle',{r:R+2.5,fill:'none','stroke-width':2,style:'stroke:var(--jam)',visibility:'hidden'},g);
+    const tx=mk('text',{class:'bt'},g);
+    const bd=mk('g',{visibility:'hidden'},gTop);
+    mk('circle',{cx:x+R-1,cy:y-R+1,r:8.5,style:'fill:var(--user);stroke:var(--panel);stroke-width:1.5'},bd);
+    const bt=mk('text',{x:x+R-1,y:y-R+1,class:'badge-t'},bd);
+    return {g,arc,over,tx,bd,bt,bc:bd.firstChild,C};
+  });
+  const truck=mk('g',{visibility:'hidden'},gTop);
+  mk('rect',{x:-11,y:-7,width:22,height:14,rx:4,style:'fill:var(--claude);stroke:var(--panel);stroke-width:2'},truck);
+  mk('circle',{cx:-5,cy:8,r:2.6,style:'fill:var(--ink)'},truck);mk('circle',{cx:5,cy:8,r:2.6,style:'fill:var(--ink)'},truck);
+  let lastHour=-1;
+  const api={
+    bins:binEls,
+    setExt(km){l2.textContent=km+' km';},
+    setHour(h){if(h===lastHour)return;lastHour=h;edges.forEach((e,i)=>{roadEls[i].style.stroke=trafficCol(CONG[h]*e.sens*e.cf);});},
+    setFills(fn){
+      bins.forEach((b,i)=>{
+        const f=fn(i),el=binEls[i];
+        el.arc.setAttribute('stroke-dasharray',`${Math.min(f,1)*el.C} ${el.C}`);
+        el.arc.style.stroke=f>=1?'var(--jam)':f>=0.6?'var(--amber)':'var(--bin)';
+        el.over.setAttribute('visibility',f>=1?'visible':'hidden');
+        el.tx.textContent=Math.round(Math.min(f,9.99)*100);
+        el.tx.setAttribute('class','bt'+(f>=1?' over':''));
+      });
+    },
+    setRoute(nodes,color){
+      if(!nodes||nodes.length<2){routeCase.setAttribute('d','');routeLine.setAttribute('d','');return;}
+      const d=nodes.map((n,i)=>(i?'L':'M')+nodeX(n)+' '+nodeY(n)).join('');
+      routeCase.setAttribute('d',d);routeLine.setAttribute('d',d);routeLine.style.stroke=color;
+    },
+    setBadges(map,color){
+      binEls.forEach((el,i)=>{const v=map.get(i);if(v==null){el.bd.setAttribute('visibility','hidden');}else{el.bd.setAttribute('visibility','visible');el.bt.textContent=v;el.bc.style.fill=color;}});
+    },
+    setTruck(x,y,show,color){
+      truck.setAttribute('visibility',show?'visible':'hidden');truck.setAttribute('transform',`translate(${x} ${y})`);
+      truck.firstChild.style.fill=color;
+    }
+  };
+  api.setExt(P.EXT_KM);
+  if(opt.interactive){
+    binEls.forEach((el,i)=>{
+      el.g.addEventListener('click',()=>opt.onBin(i));
+      el.g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();opt.onBin(i);}});
+      el.g.addEventListener('mouseenter',()=>opt.onHover(i));
+      el.g.addEventListener('focus',()=>opt.onHover(i));
+      el.g.addEventListener('mouseleave',()=>opt.onHover(null));
+      el.g.addEventListener('blur',()=>opt.onHover(null));
+    });
+  }
+  return api;
+}
+
+const state={route:[],start:8,claude:null,claudeKey:null,user:null,anim:{t:0,playing:false,last:0},tMin:0,tMax:1};
+const planMap=createMap($('planMap'),{interactive:true,onBin:toggleBin,onHover:showInfo});
+const userMap=createMap($('userMap'));
+const claudeMap=createMap($('claudeMap'));
+function setAllExt(){[planMap,userMap,claudeMap].forEach(m=>m.setExt(P.EXT_KM));}
+
+/* trafik şeridi */
+(function(){const s=$('strip');for(let i=0;i<48;i++){const d=document.createElement('div');d.style.background=trafficCol(CONG[i>>1]);s.appendChild(d);}})();
+$('hdrStats').textContent=`${NB} toplama noktası · ${nf(TOTAL_POP)} kişi · ${nf(AREA_KM2,1)} km² · ${nf(TOTAL_POP/AREA_KM2)} kişi/km²`;
+
+function routeNodes(r){
+  const out=[];
+  for(const e of r.ev){if(e.type!=='drive')continue;for(const n of legNodes(e.h,e.from,e.to)){if(out[out.length-1]!==n)out.push(n);}}
+  return out;
+}
+function prep(r){
+  if(!r||r.prepped)return;r.prepped=true;
+  for(const e of r.ev){
+    if(e.type!=='drive')continue;
+    e.nodes=legNodes(e.h,e.from,e.to);e.cum=[0];e.seg=[];
+    for(let i=1;i<e.nodes.length;i++){
+      const ed=edgeBy.get(e.nodes[i-1]*NN+e.nodes[i]);
+      const m=ed.len/1000/ed.vf*60*(1+CONG[e.h]*ed.sens*ed.cf);
+      e.cum.push(e.cum[i-1]+m);e.seg.push({m,v:ed.len/1000/(m/60)});
+    }
+  }
+}
+function stateAt(r,t){
+  const gx=nodeX(GARAGE),gy=nodeY(GARAGE),ex=nodeX(EXIT),ey=nodeY(EXIT);
+  if(t<r.t0)return {x:gx,y:gy,show:true,status:'Garajda, henüz çıkmadı',speed:0,load:0,fuel:0};
+  if(t>=r.t1)return {x:gx,y:gy,show:true,status:'Garaja döndü, vardiya bitti',speed:0,load:0,fuel:r.fuel};
+  let acc=0;
+  for(const e of r.ev){
+    if(t>=e.t1){acc+=e.fuel;continue;}
+    const f=(t-e.t0)/(e.t1-e.t0),fuel=acc+e.fuel*f,load=e.l0+(e.l1-e.l0)*f;
+    if(e.type==='drive'){
+      const mins=(t-e.t0)*60;let i=1;while(i<e.cum.length-1&&e.cum[i]<mins)i++;
+      const a=e.nodes[i-1],b=e.nodes[i],sf=Math.min(1,Math.max(0,(mins-e.cum[i-1])/(e.cum[i]-e.cum[i-1])));
+      return {x:nodeX(a)+(nodeX(b)-nodeX(a))*sf,y:nodeY(a)+(nodeY(b)-nodeY(a))*sf,show:true,status:`Sürüyor, anlık hız ${nf(e.seg[i-1].v)} km/sa`,speed:e.seg[i-1].v,load,fuel};
+    }
+    if(e.type==='service')return {x:nodeX(SPECIAL[2+e.bin]),y:nodeY(SPECIAL[2+e.bin]),show:true,status:`Çöp topluyor: ${bins[e.bin].name} (%${nf(Math.min(e.fill,9.99)*100)} dolu)`,speed:0,load,fuel};
+    if(e.type==='ext-out')return {x:ex+38*f,y:ey,show:true,status:'Aktarma istasyonuna gidiyor (şehir dışı yol)',speed:P.EXT_KM/((e.t1-e.t0)),load,fuel};
+    if(e.type==='dump')return {x:ex+52,y:ey,show:true,status:'Aktarma istasyonunda boşaltıyor',speed:0,load,fuel};
+    return {x:ex+38*(1-f),y:ey,show:true,status:'Aktarmadan şehre dönüyor',speed:P.EXT_KM/((e.t1-e.t0)),load,fuel};
+  }
+  return {x:gx,y:gy,show:true,status:'',speed:0,load:0,fuel:r.fuel};
+}
+
+/* planlama */
+function binInfoText(i,t){
+  const b=bins[i],f=fillAt(i,t),rf=rateF[i];
+  let when;
+  if(f>=1)when='şu an taşıyor';else{const hrs=(1-f)/rf;when=`yaklaşık ${nf(hrs,1)} saat sonra (${fmtT(t+hrs)}) taşar`;}
+  return `<b>${b.name}</b> · ${TYPES[b.type].label} · ${nf(b.pop)} kişi · ${nf(b.pop*P.KG_PC*b.mult)} kg/gün · ${b.cont} konteyner · ${fmtT(t)} saatinde %${nf(Math.min(f,9.99)*100)} dolu, ${when}.`;
+}
+function showInfo(i){$('info').innerHTML=i==null?'Bir noktanın üzerine gel: doluluk, nüfus ve ne zaman taşacağı burada görünür.':binInfoText(i,state.start);}
+function toggleBin(i){
+  const k=state.route.indexOf(i);
+  if(k>=0)state.route.splice(k,1);else state.route.push(i);
+  afterRouteChange();
+}
+function afterRouteChange(){refreshPlan();if(!$('results').hidden){if(state.route.length)runResults(false);else $('results').hidden=true;}}
+function pctClass(f){return f>=1?'hi':f>=0.6?'mid':'lo';}
+function refreshPlan(){
+  const seq=state.route,s=state.start;
+  const r=seq.length?evaluate(seq,s,true):null;
+  state.plan=r;
+  planMap.setHour(hb(s));planMap.setFills(b=>fillAt(b,s));
+  planMap.setRoute(r?routeNodes(r):[],'var(--user)');
+  const bm=new Map();seq.forEach((b,k)=>bm.set(b,k+1));planMap.setBadges(bm,'var(--user)');
+  const info={};if(r)r.ev.forEach(e=>{if(e.type==='service')info[e.bin]=e;});
+  const list=$('stopList');list.innerHTML='';
+  seq.forEach((b,k)=>{
+    const e=info[b],f=e?e.fill:fillAt(b,s);
+    const li=document.createElement('li');
+    li.innerHTML=`<span class="n">${k+1}</span><span class="nm">${bins[b].name}<small>${e?'varış '+fmtT(e.t0):''} · ${nf(bins[b].pop)} kişi</small></span><span class="pct ${pctClass(f)}">%${nf(Math.min(f,9.99)*100)}</span><button class="x" type="button" aria-label="${bins[b].name} durağını sil">×</button>`;
+    li.querySelector('button').onclick=()=>{state.route.splice(k,1);afterRouteChange();};
+    list.appendChild(li);
+  });
+  $('emptyHint').hidden=seq.length>0;
+  $('undo').disabled=!seq.length;$('clear').disabled=!seq.length;$('cta').disabled=!seq.length;
+  $('miniStats').innerHTML=r?[[nf(r.dist,1),'km'],[nf(r.dur,1),'saat'],[nf(r.fuel),'L yakıt'],[nf(r.co2),'kg CO₂']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join(''):'';
+  showInfo(null);
+}
+$('startHour').addEventListener('input',e=>{state.start=+e.target.value;$('startOut').textContent=fmtT(state.start);refreshPlan();if(!$('results').hidden&&state.route.length)runResults(false);});
+$('undo').onclick=()=>{state.route.pop();afterRouteChange();};
+$('clear').onclick=()=>{state.route=[];afterRouteChange();};
+$('sample').onclick=()=>{
+  const idx=bins.map((b,i)=>i),rowOf=i=>(bins[i].node/COLS)|0,colOf=i=>bins[i].node%COLS;
+  const bands=[[0,2],[3,5],[6,8]];const seq=[];
+  bands.forEach((bd,k)=>{const g=idx.filter(i=>rowOf(i)>=bd[0]&&rowOf(i)<=bd[1]).sort((a,b)=>colOf(a)-colOf(b)||rowOf(a)-rowOf(b));if(k%2)g.reverse();seq.push(...g);});
+  state.route=seq;state.start=8;$('startHour').value=8;$('startOut').textContent='08:00';afterRouteChange();
+};
+
+/* ayarlar */
+function syncSettings(){
+  $('oCap').textContent=P.CAP_T+' t';$('oExt').textContent=P.EXT_KM+' km';$('oKg').textContent=nf(P.KG_PC,2)+' kg';$('oTheta').textContent='%'+Math.round(P.THETA*100);
+}
+function paramChanged(){
+  recalc();state.claudeKey=null;setAllExt();syncSettings();refreshPlan();
+  if(!$('results').hidden&&state.route.length)runResults(false);
+}
+$('pCap').oninput=e=>{P.CAP_T=+e.target.value;paramChanged();};
+$('pExt').oninput=e=>{P.EXT_KM=+e.target.value;paramChanged();};
+$('pKg').oninput=e=>{P.KG_PC=+e.target.value;paramChanged();};
+$('pTheta').oninput=e=>{P.THETA=+e.target.value/100;paramChanged();};
+$('pNight').onchange=e=>{P.NIGHT=e.target.checked;paramChanged();};
+$('pSeed').onchange=e=>{P.SEED=Math.max(1,Math.min(999,Math.round(+e.target.value||1)));e.target.value=P.SEED;paramChanged();};
+$('newSeed').onclick=()=>{P.SEED=1+Math.floor(Math.random()*999);$('pSeed').value=P.SEED;paramChanged();};
+
+/* karşılaştırma */
+$('cta').onclick=()=>{
+  const b=$('cta');b.disabled=true;b.textContent='Claude rotayı hesaplıyor…';
+  setTimeout(()=>{runResults(true);b.textContent="Claude'un rotasıyla karşılaştır";b.disabled=!state.route.length;},40);
+};
+function ensureClaude(){
+  const key=JSON.stringify(P);
+  if(state.claudeKey!==key){state.claude=claudeRoute();state.claudeKey=key;if(state.claude)prep(state.claude);}
+  return state.claude;
+}
+const rows=[
+  {k:'win',lab:'Çıkış – dönüş',txt:r=>`${fmtT(r.t0)} – ${fmtT(r.t1)}`},
+  {k:'dur',lab:'Vardiya süresi',sub:'durak ve boşaltma dahil',f:r=>r.dur,fmt:v=>nf(v,1)+' sa',lower:true},
+  {k:'dist',lab:'Toplam mesafe',f:r=>r.dist,fmt:v=>nf(v,1)+' km',lower:true},
+  {k:'speed',lab:'Ortalama sürüş hızı',sub:'yalnızca hareket halindeyken',f:r=>r.avgSpeed,fmt:v=>nf(v,1)+' km/sa',lower:false},
+  {k:'delay',lab:'Trafikte kaybedilen süre',sub:'serbest akışa göre fazladan dakika',f:r=>r.delay,fmt:v=>nf(v)+' dk',lower:true},
+  {k:'delayPct',lab:'Ortalama trafik gecikmesi',f:r=>r.delayPct,fmt:v=>'%'+nf(v),lower:true},
+  {k:'fuel',lab:'Yakıt',f:r=>r.fuel,fmt:v=>nf(v)+' L',lower:true},
+  {k:'co2',lab:'CO₂ emisyonu',f:r=>r.co2,fmt:v=>nf(v)+' kg',lower:true},
+  {k:'stops',lab:'Durak sayısı',f:r=>r.stops,fmt:v=>nf(v),lower:null},
+  {k:'wasted',lab:'Neredeyse boş durak',sub:'konteynerler %35'+"'ten az doluyken",f:r=>r.wasted,fmt:v=>nf(v),lower:true},
+  {k:'dumps',lab:'Aktarma istasyonu seferi',f:r=>r.dumps,fmt:v=>nf(v),lower:true},
+  {k:'kg',lab:'Toplanan atık',f:r=>r.kg/1000,fmt:v=>nf(v,1)+' t',lower:null},
+  {k:'endOver',lab:'Ertesi sabah taşan nokta',sub:"ertesi gün 06:00'da",f:r=>r.endOver,fmt:v=>nf(v),lower:true},
+  {k:'ph',lab:'Taşma maruziyeti',sub:'taşan konteyner × o noktadaki kişi × saat',f:r=>r.ph,fmt:v=>nf(v)+' kişi-sa',lower:true}
+];
+function renderTable(u,c){
+  let h=`<div class="crow h"><span>Ölçüt</span><span><span class="swatch-h" style="display:inline-flex">Senin rotan</span></span><span><span class="swatch-h c" style="display:inline-flex">Claude</span></span></div>`;
+  rows.forEach(rw=>{
+    if(rw.txt){h+=`<div class="crow"><span class="lab">${rw.lab}</span><span class="val">${rw.txt(u)}</span><span class="val">${rw.txt(c)}</span></div>`;return;}
+    const a=rw.f(u),b=rw.f(c),mx=Math.max(a,b,1e-9);
+    let d='';
+    if(Math.abs(a)>1e-9||Math.abs(b)>1e-9){
+      const diff=a!==0?(b-a)/Math.abs(a)*100:0;
+      if(Math.abs(diff)>=0.5){
+        const better=rw.lower===null?null:(rw.lower?b<a:b>a);
+        const cls=better===null?'neu':better?'good':'bad';
+        d=`<small class="${cls}">${diff>0?'+':'−'}%${nf(Math.abs(diff))}</small>`;
+      }
+    }
+    h+=`<div class="crow"><span class="lab">${rw.lab}${rw.sub?`<small>${rw.sub}</small>`:''}</span><span><span class="val">${rw.fmt(a)}</span><div class="bar u"><i style="width:${a/mx*100}%"></i></div></span><span><span class="val">${rw.fmt(b)}${d}</span><div class="bar c"><i style="width:${b/mx*100}%"></i></div></span></div>`;
+  });
+  $('cmp').innerHTML=h;
+}
+
+function chartSVG(o){
+  const W=640,Hh=210,L=58,R=12,T=12,B=28;
+  const x=t=>L+(t-o.x0)/(o.x1-o.x0)*(W-L-R),y=v=>T+(1-(v-o.y0)/(o.y1-o.y0))*(Hh-T-B);
+  let s=`<svg viewBox="0 0 ${W} ${Hh}" class="chart" role="img" aria-label="${o.label}">`;
+  for(const v of o.yTicks)s+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="gt" x="${L-6}" y="${y(v)+3}" text-anchor="end">${o.yFmt?o.yFmt(v):v}</text>`;
+  for(let t=o.x0;t<=o.x1;t+=3)s+=`<text class="gt" x="${x(t)}" y="${Hh-9}" text-anchor="middle">${pad(t%24)}</text>`;
+  (o.bands||[]).forEach(b=>{s+=`<rect x="${x(b.a)}" y="${T}" width="${Math.max(1,x(b.b)-x(b.a))}" height="${Hh-T-B}" style="fill:${b.color};opacity:.14"/>`;});
+  (o.series||[]).forEach(se=>{
+    const d=se.pts.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join('');
+    if(se.area)s+=`<path d="${d}L${x(se.pts[se.pts.length-1][0]).toFixed(1)} ${y(o.y0)}L${x(se.pts[0][0]).toFixed(1)} ${y(o.y0)}Z" style="fill:${se.color};opacity:.18"/>`;
+    s+=`<path d="${d}" fill="none" style="stroke:${se.color}" stroke-width="${se.w||2.2}" stroke-linejoin="round" ${se.dash?`stroke-dasharray="${se.dash}"`:''}/>`;
+  });
+  return s+'</svg>';
+}
+function renderCharts(u,c){
+  const prof=[];for(let i=0;i<30;i++){prof.push([i,CONG[i%24]*100]);prof.push([i+1,CONG[i%24]*100]);}
+  const bands=[{a:u.t0,b:u.t1,color:'var(--user)'},{a:c.t0,b:c.t1,color:'var(--claude)'}];
+  const c1=chartSVG({label:'Gün içinde trafik gecikmesi ve rotaların zaman aralıkları',x0:0,x1:30,y0:0,y1:120,yTicks:[0,40,80,120],yFmt:v=>'%'+v,bands,series:[{pts:prof,color:'var(--amber)',area:true}]});
+  const ov=r=>{const p=[];for(let t=0;t<=30;t+=0.25)p.push([t,overflowCount(r,t)]);return p;};
+  const mxN=Math.max(4,...ov(NO_ROUTE).map(p=>p[1]));const top=Math.ceil(mxN/4)*4;
+  const c2=chartSVG({label:'Zamana göre taşan nokta sayısı',x0:0,x1:30,y0:0,y1:top,yTicks:[0,top/4,top/2,top*3/4,top],bands:[],series:[{pts:ov(NO_ROUTE),color:'var(--muted)',dash:'4 4',w:1.6},{pts:ov(u),color:'var(--user)'},{pts:ov(c),color:'var(--claude)'}]});
+  const cum=r=>{const p=[[r.t0,0]];let a=0;r.ev.forEach(e=>{a+=e.fuel*K.CO2;p.push([e.t1,a]);});p.push([30,a]);return p;};
+  const my=Math.max(u.co2,c.co2),ymax=Math.ceil(my*1.08/20)*20||20;
+  const c3=chartSVG({label:'Birikimli CO₂ emisyonu',x0:0,x1:30,y0:0,y1:ymax,yTicks:[0,ymax/4,ymax/2,ymax*3/4,ymax],yFmt:v=>nf(v)+' kg',bands:[],series:[{pts:cum(u),color:'var(--user)'},{pts:cum(c),color:'var(--claude)'}]});
+  const kU='<span><i style="background:var(--user)"></i>Senin rotan</span>',kC='<span><i style="background:var(--claude)"></i>Claude</span>';
+  $('charts').innerHTML=
+   `<div class="card chartcard"><h3>Rotalar trafiğin neresine denk geliyor?</h3><p>Turuncu eğri: o saatteki trafik gecikmesi. Renkli bantlar: iki rotanın yolda geçirdiği saatler.</p>${c1}<div class="key">${kU}${kC}<span><i style="background:var(--amber)"></i>Trafik gecikmesi</span></div></div>`+
+   `<div class="card chartcard"><h3>Kaç nokta taşıyor?</h3><p>Gün boyunca taşan konteyner sayısı. Kesikli çizgi: hiç toplama yapılmazsa.</p>${c2}<div class="key">${kU}${kC}<span><i style="background:var(--muted)"></i>Toplama yok</span></div></div>`+
+   `<div class="card chartcard"><h3>CO₂ nasıl birikiyor?</h3><p>Vardiya boyunca biriken emisyon (yakıttan türetilmiş).</p>${c3}<div class="key">${kU}${kC}</div></div>`;
+}
+function renderWhy(u,c){
+  const items=[];
+  items.push(`<b>Zamanlama.</b> Senin rotan ${fmtT(u.t0)} – ${fmtT(u.t1)} arasında; bu sürede ortalama trafik gecikmesi %${nf(u.delayPct)}, ortalama hız ${nf(u.avgSpeed,1)} km/sa. Claude ${fmtT(c.t0)} – ${fmtT(c.t1)} aralığını seçti: gecikme %${nf(c.delayPct)}, hız ${nf(c.avgSpeed,1)} km/sa. Modelde sabah zirvesi 08:00 civarında %81, akşam zirvesi 18:00 civarında %112 gecikmeye ulaşıyor.`);
+  const skipped=NB-c.stops;
+  items.push(`<b>Hangi noktalara gidildi.</b> Sen ${u.stops} durak yaptın; ${u.wasted} tanesinde konteynerler %35'ten az doluydu (${nf(u.wastedMin)} dk durak süresi). Claude ${c.stops} nokta seçti ve ${skipped} noktayı atladı; atladıkları ertesi sabah 06:00'ya kadar taşma riski taşımıyordu.`);
+  const dir=c.ph<u.ph?'daha az':'daha fazla';
+  const dr=bins.map((b,i)=>b.type==='dense'?rateF[i]*24*100:null).filter(v=>v!==null),denseRate=dr.reduce((a,b)=>a+b,0)/dr.length;
+  items.push(`<b>Nüfus ve taşma.</b> Taşma maruziyeti: sen ${nf(u.ph)}, Claude ${nf(c.ph)} kişi-saat (${dir}). Yoğun konut bölgelerinde konteynerler günde kapasitelerinin yaklaşık %${nf(denseRate)} kadar doluyor; kalabalık noktalar hızlı dolduğu için seçimde ve sırada öncelik kazanıyor, seyrek bölgelerin konteynerleri ise günler boyu taşmadan bekleyebiliyor.`);
+  const trip=2*P.EXT_KM;
+  items.push(`<b>Aktarma istasyonu.</b> İstasyon ${P.EXT_KM} km uzakta; her sefer yaklaşık ${nf(trip)} km yol ve en az ${nf(trip/K.EXT_V*60+K.DUMP_MIN)} dk demek. Sen ${u.dumps} sefer, Claude ${c.dumps} sefer yaptı. Kamyonu yarı boş göndermemek ve seferleri trafiğin az olduğu saatlere denk getirmek, yakıt farkının büyük kısmını açıklar.`);
+  $('why').innerHTML=`<h3>Fark neden çıktı?</h3><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul>`;
+}
+function renderHeadline(u,c){
+  const df=(c.fuel-u.fuel),dp=u.fuel?df/u.fuel*100:0;
+  let h;
+  if(df<0)h=`Claude'un rotası <em>%${nf(Math.abs(dp))} daha az yakıt</em> yaktı: ${nf(Math.abs(df))} L ve ${nf(Math.abs(c.co2-u.co2))} kg CO₂ tasarruf.`;
+  else h=`Bu senaryoda senin rotan yakıtta daha verimli: Claude ${nf(df)} L (%${nf(Math.abs(dp))}) fazla yaktı.`;
+  $('headline').innerHTML=h;
+  const sp=c.avgSpeed-u.avgSpeed;
+  const svc=c.ph<u.ph?`Taşma maruziyeti ${nf(u.ph)} kişi-saatten ${nf(c.ph)} kişi-saate ${c.ph<u.ph*0.97?'düştü':'indi'}`:`Taşma maruziyeti ${nf(u.ph)} yerine ${nf(c.ph)} kişi-saat oldu`;
+  $('subline').textContent=`Ortalama sürüş hızı ${nf(u.avgSpeed,1)} km/sa yerine ${nf(c.avgSpeed,1)} km/sa (${sp>=0?'+':'−'}${nf(Math.abs(sp),1)}). Trafikte kaybedilen süre ${nf(u.delay)} dk yerine ${nf(c.delay)} dk. ${svc}; ertesi sabah taşan nokta ${u.endOver} yerine ${c.endOver}.`;
+  const a=$('annual');
+  if(c.co2<u.co2){
+    const yr=(u.co2-c.co2)*365/1000,trees=(u.co2-c.co2)*365/K.TREE;
+    a.hidden=false;a.innerHTML=`Aynı gün her gün tekrarlanırsa yıllık fark yaklaşık <b>${nf(yr,1)} ton CO₂</b>; bu, kabaca <b>${nf(trees)} ağacın</b> bir yılda tuttuğu miktara denk gelir.<small>Her gün aynı doluluk ve trafik koşulu varsayımıyla yapılmış kaba bir projeksiyon; ağaç eşdeğeri tür ve iklime göre çok değişir.</small>`;
+  }else a.hidden=true;
+}
+
+function runResults(scroll){
+  const c=ensureClaude();
+  if(!state.route.length)return;
+  const u=evaluate(state.route,state.start,true);prep(u);state.user=u;
+  const sec=$('results');sec.hidden=false;
+  if(!c){$('headline').textContent='Bu senaryoda toplanması gereken nokta bulunamadı.';$('subline').textContent='Toplama eşiğini düşürmeyi ya da yeni bir doluluk senaryosu denemeyi dene.';return;}
+  $('uWin').textContent=`${fmtT(u.t0)} – ${fmtT(u.t1)}`;$('cWin').textContent=`${fmtT(c.t0)} – ${fmtT(c.t1)}`;
+  const bmU=new Map();u.seq.forEach((b,k)=>bmU.set(b,k+1));const bmC=new Map();c.seq.forEach((b,k)=>bmC.set(b,k+1));
+  userMap.setRoute(routeNodes(u),'var(--user)');userMap.setBadges(bmU,'var(--user)');
+  claudeMap.setRoute(routeNodes(c),'var(--claude)');claudeMap.setBadges(bmC,'var(--claude)');
+  renderHeadline(u,c);renderTable(u,c);renderCharts(u,c);renderWhy(u,c);
+  state.tMin=Math.floor(Math.min(u.t0,c.t0)*4)/4-0.25;state.tMax=Math.max(u.t1,c.t1)+0.25;
+  const sc=$('scrub');sc.min=state.tMin;sc.max=state.tMax;sc.step=0.01;
+  state.anim.playing=false;$('play').textContent='▶ Oynat';
+  renderAt(Math.min(Math.max(state.anim.t,state.tMin),state.tMax)||state.tMin);
+  if(scroll)sec.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+}
+function live(el,s,r,t,map,color){
+  const n=overflowCount(r,t);
+  el.innerHTML=[[n,'taşan nokta'],[nf(s.load/(P.CAP_T*10))+'%','kamyon doluluğu'],[nf(s.speed)+' km/sa','anlık hız'],[nf(s.fuel*K.CO2,1)+' kg','biriken CO₂']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
+}
+function renderAt(t){
+  state.anim.t=t;$('clock').textContent=fmtT(t);$('scrub').value=t;
+  [[state.user,userMap,'uLive','uStatus','var(--user)'],[state.claude,claudeMap,'cLive','cStatus','var(--claude)']].forEach(([r,map,lv,st,col])=>{
+    if(!r)return;
+    const s=stateAt(r,t);
+    map.setHour(hb(t));map.setFills(b=>fillAtRoute(r,b,t));map.setTruck(s.x,s.y,s.show,col);
+    live($(lv),s,r,t,map,col);$(st).textContent=s.status;
+  });
+}
+function frame(now){
+  if(!state.anim.playing)return;
+  const dt=(now-state.anim.last)/1000;state.anim.last=now;
+  const spd=+$('speed').value;
+  let t=state.anim.t+dt*spd/60;
+  if(t>=state.tMax){t=state.tMax;state.anim.playing=false;$('play').textContent='▶ Tekrar oynat';}
+  renderAt(t);
+  if(state.anim.playing)requestAnimationFrame(frame);
+}
+$('play').onclick=()=>{
+  if(state.anim.playing){state.anim.playing=false;$('play').textContent='▶ Oynat';return;}
+  if(state.anim.t>=state.tMax-0.01)state.anim.t=state.tMin;
+  state.anim.playing=true;state.anim.last=performance.now();$('play').textContent='❚❚ Duraklat';requestAnimationFrame(frame);
+};
+$('scrub').oninput=e=>{state.anim.playing=false;$('play').textContent='▶ Oynat';renderAt(+e.target.value);};
+
+syncSettings();refreshPlan();
+</script>
+
+</body></html>
